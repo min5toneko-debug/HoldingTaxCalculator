@@ -150,3 +150,22 @@ test('세부담상한의 전년도 세액에는 과세표준상한을 적용하�
   const x = p(calculate(2027, one(30, {}, { priorPrice: 15 * E })));
   assert.equal(x.burdenLimit, (2070000 + 460800) * 1.5);
 });
+
+test('일시적 2주택: 합산 공제, 재산세는 주택별, 세액공제는 기존 주택분만', () => {
+  const temp = (a, b, owner) => ({ type: 'temp2', owner: { age: 65, holdYears: 10, liveYears: 10, ...owner }, homes: [home(12, a), home(10, { resident: false, ...b })] });
+  const r = calculate(2027, temp());
+  const x = p(r);
+  assert.deepEqual([x.deduction, x.base, x.gross, x.propertyCredit], [14 * E, 5.6 * E, 3320000, 1161910]);
+  assert.equal(x.credit, 823998); // (3,320,000-1,161,910) × 12/22 × 70%
+  assert.deepEqual([x.tax, x.rural, r.propertyTotal, r.total], [1334090, 266810, 6672000, 8272900]);
+  assert.equal(r.property[1].ratio, 0.6);
+  assert.equal(p(calculate(2027, temp({ resident: false }))).deduction, 12 * E);
+  assert.equal(p(calculate(2028, temp({}, { adjusted: true }))).fairRatio, 0.7);
+  assert.equal(p(calculate(2027, { ...temp(), homes: [home(8), home(6, { resident: false })] })).tax, 0); // 합계 14억 이하
+  // 새 주택에 살면 기존 주택의 거주기간은 늘지 않는다
+  const moved = compareYears(temp({ resident: false }, { resident: true }, { holdYears: 12, liveYears: 5 }));
+  assert.deepEqual(moved.map((y) => p(y).periodRate), [0.4, 0.2, 0.2]);
+  const c = explainChange(temp());
+  assert.equal(c.specialEnd, 0);
+  assert.equal(c.price + c.people + c.law, c.total);
+});

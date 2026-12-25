@@ -312,7 +312,7 @@ form .card h2 { margin: 0 0 16px; font-size: 1.1rem; }
   border-radius: 50%;
 }
 
-.choice-group { display: flex; gap: 10px; }
+.choice-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 
 .choice {
   flex: 1;
@@ -402,7 +402,7 @@ input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px
 }
 
 @media (max-width: 480px) {
-  .choice-group { flex-direction: column; }
+  .choice-group { grid-template-columns: 1fr; }
   .compare-table { font-size: 0.82rem; }
 }
 
@@ -415,3 +415,5 @@ input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px
   .change.up { color: #ff8a80; }
   .change.down { color: #8ab4ff; }
 }
+
+form .callout { margin: 0 0 14px; }

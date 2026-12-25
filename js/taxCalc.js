@@ -28,6 +28,9 @@
     return { age: owner.age + years, holdYears, liveYears: Math.min(liveYears, holdYears) };
   }
 
+  /** 거주기간이 늘어나는 주택에 살고 있는지. 일시적 2주택은 기존 주택(첫 번째) 기준 */
+  const livesInCounted = (type, homes) => (type === 'temp2' ? homes[0].resident : homes.some((h) => h.resident));
+
   /** 주택 1채 전체(지분 100%)의 재산세 */
   function propertyTax(home, oneHouse, special) {
     const P = R.property;
@@ -47,24 +50,27 @@
 
   /**
    * 납세의무자 1명의 종부세.
-   * mode: 'one'(1세대1주택·공동명의 특례) | 'joint'(공동명의 각자) | 'other'
+   * mode: 'one'(1세대1주택·공동명의 특례) | 'joint'(공동명의 각자) | 'temp2'(일시적 2주택) | 'other'
+   * temp2의 homes는 [기존 주택, 새 주택] 순서다. 1세대 1주택자로 보되(종부법 §8⑤2) 새 주택은
+   * 주택 수에서 빼고, 세액공제는 기존 주택분 세액에만 적용한다(§9⑦·⑪). 재산세 1주택 특례는 없다.
    * homes: [{ price, priorPrice, share(0~1), resident, urban, adjusted, treatment }]
    */
   function comprehensiveTax(year, owner, homes, mode, special, withCap) {
     const C = R.comprehensive[year];
-    const oneHouse = mode !== 'other';
+    const oneHouse = mode === 'one' || mode === 'joint'; // 재산세 1주택 특례 대상
+    const asOne = mode === 'one' || mode === 'temp2'; // 종부세 1세대 1주택자
     const list = homes.filter((h) => h.treatment !== 'exclude');
     const total = round(sum(list, (h) => h.price * h.share));
     const residence = round(sum(list.filter((h) => h.resident), (h) => h.price * h.share));
-    const houseCount = list.filter((h) => h.treatment !== 'notCounted').length;
+    const houseCount = mode === 'temp2' ? 1 : list.filter((h) => h.treatment !== 'notCounted').length;
     const D = C.deduction;
 
     let deduction;
-    if (mode === 'one') deduction = residence > 0 ? D.oneResident : D.oneNonResident;
+    if (asOne) deduction = residence > 0 ? D.oneResident : D.oneNonResident;
     else if (mode === 'joint') deduction = residence > 0 ? D.jointResident : D.jointNonResident;
     else deduction = round(D.otherBase + (total > 0 ? D.otherResidence * residence / total : 0));
 
-    const threshold = mode === 'one' ? C.threshold.one : C.threshold.other;
+    const threshold = asOne ? C.threshold.one : C.threshold.other;
     const taxable = total > threshold;
     const high = mode === 'other' && (houseCount >= 3 || list.some((h) => h.adjusted));
     const fairRatio = high ? C.fairRatioHigh : C.fairRatio;
@@ -82,12 +88,13 @@
 
     let ageRate = 0;
     let periodRate = 0;
-    if (mode === 'one') {
+    if (asOne) {
       ageRate = pick(R.ageCredit, owner.age);
       periodRate = Math.max(pick(R.periodCredit, owner.holdYears) * C.holdWeight, pick(R.periodCredit, owner.liveYears) * C.liveWeight);
     }
     const creditRate = Math.min(R.creditRateCap, ageRate + periodRate);
-    const rawCredit = round(afterProperty * creditRate);
+    const creditShare = mode === 'temp2' ? homes[0].price * homes[0].share / total : 1;
+    const rawCredit = round(afterProperty * creditShare * creditRate);
     const credit = Math.min(rawCredit, C.creditCap);
     const beforeCap = afterProperty - credit;
 
@@ -98,7 +105,7 @@
     let capCut = 0;
     if (withCap && beforeCap > 0) {
       const prevHomes = homes.map((h) => ({ ...h, price: h.priorPrice || h.price, priorPrice: null }));
-      const prevOwner = shiftOwner(owner, -1, residence > 0);
+      const prevOwner = shiftOwner(owner, -1, livesInCounted(mode, homes));
       const prevYear = Math.max(2026, year - 1);
       const prev = comprehensiveTax(prevYear, prevOwner, prevHomes, mode, prevYear === 2026 || special, false);
       burdenLimit = round((prev.levied + prev.tax) * R.burdenCap);
@@ -108,20 +115,20 @@
     const rural = floor10(tax * R.ruralTaxRate);
     return {
       mode, total, residence, houseCount, deduction, threshold, taxable, fairRatio, base, gross,
-      levied: round(levied), propertyCredit, ageRate, periodRate, creditRate, credit,
+      levied: round(levied), propertyCredit, ageRate, periodRate, creditRate, creditShare, credit,
       creditCapped: credit < rawCredit, burdenLimit, capCut, tax, rural, sum: tax + rural,
     };
   }
 
   /**
-   * input: { type: 'one'|'joint'|'other', owner, spouse?, homes, assumeSpecial }
+   * input: { type: 'one'|'joint'|'temp2'|'other', owner, spouse?, homes, assumeSpecial }
    * joint 결과는 부부 합산, other 결과는 본인 지분 기준이다.
    */
   function calculate(year, input) {
-    const oneHouse = input.type !== 'other';
+    const oneHouse = input.type === 'one' || input.type === 'joint';
     // 특례세율·비율은 2026년분까지 확정, 이후는 연장 가정 여부에 따른다
     const special = year <= 2026 || input.assumeSpecial !== false;
-    const homes = input.homes.map((h) => ({ ...h, share: input.type === 'one' ? 1 : h.share }));
+    const homes = input.homes.map((h) => ({ ...h, share: input.type === 'one' || input.type === 'temp2' ? 1 : h.share }));
 
     const property = homes.map((h) => {
       const t = propertyTax(h, oneHouse, special);
@@ -164,7 +171,7 @@
    * 2026년은 전년도 공시가격, 2028년은 2027년과 같은 공시가격을 쓰고 나이·기간은 해마다 1년씩 옮긴다.
    */
   function compareYears(input) {
-    const resident = input.homes.some((h) => h.resident);
+    const resident = livesInCounted(input.type, input.homes);
     const at = (year) => {
       if (year === 2027) return calculate(year, input);
       const shift = year - 2027;
@@ -184,7 +191,7 @@
    * 순서: 공시가격 → 나이·기간 → 종부세법 개정 → (해당 시) 재산세 1주택 특례 종료
    */
   function explainChange(input) {
-    const resident = input.homes.some((h) => h.resident);
+    const resident = livesInCounted(input.type, input.homes);
     const lastYearPeople = {
       owner: shiftOwner(input.owner, -1, resident),
       spouse: input.spouse && shiftOwner(input.spouse, -1, resident),

@@ -11,6 +11,8 @@
   const pct = (v) => `${+(v * 100).toFixed(2)}%`;
   const digits = (s) => Number(String(s).replace(/[^\d]/g, ''));
   const type = () => form.elements.type.value;
+  const homeTitle = (t, i) => ({ other: `주택 ${i + 1}`, temp2: ['기존 주택', '새 주택'][i] }[t] || '보유 주택');
+  const homeLimit = { one: 1, joint: 1, temp2: 2, other: Infinity }; // 유형별 입력 주택 수
 
   function korean(v) {
     if (!v) return '';
@@ -33,17 +35,19 @@
 
   function refresh() {
     const t = type();
+    if (t === 'temp2' && homesBox.children.length < 2) { addHome(); return; }
+    form.querySelectorAll('[data-temp2]').forEach((el) => { el.hidden = t !== 'temp2'; });
     form.querySelectorAll('[data-joint]').forEach((el) => { el.hidden = t !== 'joint'; });
     $('ownerSection').hidden = t === 'other';
-    $('specialSection').hidden = t === 'other';
+    $('specialSection').hidden = t === 'other' || t === 'temp2';
     $('homeStep').textContent = t === 'other' ? '2' : '3';
     $('addHome').hidden = t !== 'other';
     [...homesBox.children].forEach((home, i) => {
-      // 1주택 유형에서는 첫 주택만 쓴다. 나머지는 숨겨 두어 유형을 되돌리면 복원된다
-      home.hidden = t !== 'other' && i > 0;
-      home.querySelector('legend').textContent = t === 'other' ? `주택 ${i + 1}` : '보유 주택';
+      // 유형에 필요한 주택만 보인다. 나머지는 숨겨 두어 유형을 되돌리면 복원된다
+      home.hidden = i >= homeLimit[t];
+      home.querySelector('legend').textContent = homeTitle(t, i);
       home.querySelector('.remove-btn').hidden = t !== 'other' || homesBox.children.length === 1;
-      home.querySelector('[data-share]').hidden = t === 'one';
+      home.querySelector('[data-share]').hidden = t === 'one' || t === 'temp2';
       home.querySelector('[data-other]').hidden = t !== 'other';
     });
   }
@@ -80,11 +84,11 @@
 
     const nodes = [...homesBox.children].filter((h) => !h.hidden);
     input.homes = nodes.map((h, i) => {
-      const name = t === 'other' ? `주택 ${i + 1}의 ` : '';
+      const name = nodes.length > 1 ? `${homeTitle(t, i)}의 ` : '';
       const price = digits(field(h, 'price').value);
       if (!price) fail(field(h, 'price'), `${name}올해 공시가격을 입력하세요.`);
       const shareEl = field(h, 'share');
-      const share = t === 'one' ? 100 : Number(shareEl.value);
+      const share = t === 'one' || t === 'temp2' ? 100 : Number(shareEl.value);
       if (!(share > 0 && share <= 100)) fail(shareEl, `${name}지분율은 0보다 크고 100 이하로 입력하세요.`);
       if (t === 'joint' && share === 100) fail(shareEl, '공동명의는 본인 지분율을 100 미만으로 입력하세요.');
       return {
@@ -108,10 +112,11 @@
   const tbl = (rows) => `<table class="result-table"><tbody>${rows.filter(Boolean).join('')}</tbody></table>`;
 
   function propertyTable(r, input) {
+    const many = r.property.length > 1;
     return r.property.map((p, i) => {
       const capNote = p.baseCapped ? ' · 과세표준상한 적용' : '';
       const shareNote = p.share < 1 ? `지분 ${pct(p.share)} 반영` : '';
-      return (r.property.length > 1 ? `<h4>주택 ${i + 1}</h4>` : '') + tbl([
+      return (many ? `<h4>${homeTitle(input.type, i)}</h4>` : '') + tbl([
         row('과세표준', won(p.base), `공시가격 ${won(input.homes[i].price)} × ${pct(p.ratio)}${capNote}`),
         row('재산세', won(p.main), [p.specialRate ? '1세대 1주택 특례세율' : '표준세율 0.1~0.4%', shareNote].filter(Boolean).join(' · ')),
         row('지방교육세', won(p.education), '재산세의 20%'),
@@ -127,14 +132,14 @@
       return title + tbl([row('종합부동산세', '0원', `공시가격 합계 ${won(p.total)} — ${korean(p.threshold)} 이하라 과세 대상이 아닙니다`, 'total-row')]);
     }
     const credits = [p.ageRate && `연령 ${pct(p.ageRate)}`, p.periodRate && `보유·거주 ${pct(p.periodRate)}`].filter(Boolean).join(' + ');
-    const creditNote = credits + (p.ageRate + p.periodRate > p.creditRate + 1e-9 ? ` → 합계 한도 ${pct(p.creditRate)}` : '') + (p.creditCapped ? ` · 금액 한도 ${korean(p.credit)} 적용` : '');
+    const creditNote = (p.mode === 'temp2' && credits ? `기존 주택분 세액(${pct(p.creditShare)})에 ` : '') + credits + (p.ageRate + p.periodRate > p.creditRate + 1e-9 ? ` → 합계 한도 ${pct(p.creditRate)}` : '') + (p.creditCapped ? ` · 금액 한도 ${korean(p.credit)} 적용` : '');
     return title + tbl([
       row('공시가격 합계', won(p.total)),
       row('기본공제', `−${won(p.deduction)}`, p.residence > 0 ? '거주 주택 있음' : '비거주'),
       row('과세표준', won(p.base), `공제 후 금액 × ${pct(p.fairRatio)}`),
       row('산출세액', won(p.gross), p.houseCount >= 3 ? '3주택 이상 세율' : '1·2주택 세율'),
       row('재산세 공제', `−${won(p.propertyCredit)}`, '재산세와 겹치는 부분'),
-      p.mode === 'one' && row('1세대 1주택 세액공제', `−${won(p.credit)}`, creditNote || '60세 이상 또는 5년 이상 거주(보유) 시 적용'),
+      (p.mode === 'one' || p.mode === 'temp2') && row('1세대 1주택 세액공제', `−${won(p.credit)}`, creditNote || '60세 이상 또는 5년 이상 거주(보유) 시 적용'),
       p.capCut > 0 && row('세부담상한 초과액', `−${won(p.capCut)}`, `전년도 총세액의 150%(${won(p.burdenLimit)})까지`),
       row('종합부동산세', won(p.tax)),
       row('농어촌특별세', won(p.rural), '종부세의 20%'),
@@ -171,14 +176,20 @@
   function render(input) {
     const results = TaxCalc.compareYears(input);
     const [before, r] = results;
-    const scope = { one: '', joint: '부부 합산', other: '본인 지분 기준' }[input.type];
+    const scope = { one: '', joint: '부부 합산', temp2: '일시적 2주택 · 두 주택 합산', other: '본인 지분 기준' }[input.type];
     const notes = [];
 
     if (r.joint) {
       notes.push(`<b>공동명의 비교:</b> 1주택 특례(한 명이 납세) ${won(r.joint.singleSum)}, 부부 각자 납세 ${won(r.joint.separateSum)} → ${
         r.joint.singleSum === r.joint.separateSum ? '두 방식의 금액이 같습니다.' : `<b>${r.joint.useSingle ? '특례' : '각자 납세'}</b>가 유리해 이 금액을 적용했습니다.`} 비교 적용을 받으려면 9월 16~30일에 특례를 신청하세요.`);
     }
-    if (input.type !== 'other') {
+    if (input.type === 'temp2') {
+      notes.push('<b>일시적 2주택은 신청해야 적용됩니다.</b> 9월 16~30일에 관할 세무서에 신청하고, 6월 1일 현재 새 주택 취득일부터 3년(두 집 모두 조정대상지역이면 원칙적으로 2년)이 지나지 않아야 합니다.');
+      notes.push('재산세에는 일시적 2주택 특례가 없어 두 채 모두 일반 세율로 계산했습니다.');
+      notes.push('2026년과 2028년에도 두 집을 일시적 2주택으로 보유한다고 가정했습니다. 새 주택을 2026년 6월 1일 후에 샀다면 실제 증가액은 표시된 금액보다 큽니다.');
+      if (input.homes[1].resident) notes.push('새 주택에 거주하는 경우에도 거주 공제 14억원을 적용했습니다. 거주 판정 기준은 시행령으로 정해질 예정이라 달라질 수 있습니다.');
+      if (!input.homes.some((h) => h.resident)) notes.push('두 집 모두 비거주라 기본공제 12억원을 적용했습니다.');
+    } else if (input.type !== 'other') {
       const alt = TaxCalc.calculate(2027, { ...input, assumeSpecial: !input.assumeSpecial });
       notes.push(`<b>재산세 1주택 특례가 ${input.assumeSpecial ? '연장되지 않으면' : '연장되면'}</b> 2027년 보유세는 ${won(alt.total)}입니다 (${alt.total >= r.total ? '+' : '−'}${won(Math.abs(alt.total - r.total))}).`);
       if (!input.homes[0].resident) notes.push('1년 이상 거주하다가 취학·질병 요양·근무 등 부득이한 사유로 이사한 경우에는 신청해서 거주로 인정받을 수 있습니다. 요건에 맞으면 "거주"로 바꿔 계산하세요.');
@@ -217,25 +228,25 @@
   /* ---------- 결과 다운로드 ---------- */
   function inputTable(input) {
     const person = (p) => `만 ${p.age}세 · 보유 ${p.holdYears}년 · 거주 ${p.liveYears}년`;
-    const typeName = { one: '1세대 1주택', joint: '부부 공동명의 1주택', other: '그 외' }[input.type];
+    const typeName = { one: '1세대 1주택', joint: '부부 공동명의 1주택', temp2: '일시적 2주택', other: '그 외' }[input.type];
     const treatment = { normal: '', notCounted: '주택 수에서 제외', exclude: '합산배제' };
     return tbl([
       row('보유 유형', typeName),
       input.type !== 'other' && row('본인', person(input.owner)),
       input.type === 'joint' && row('배우자', person(input.spouse)),
       ...input.homes.map((h, i) => row(
-        input.type === 'other' ? `주택 ${i + 1}` : '보유 주택',
+        homeTitle(input.type, i),
         won(h.price),
         [
           h.priorPrice ? `전년도 ${won(h.priorPrice)}` : '전년도 미입력(올해와 같다고 봄)',
           h.resident ? '거주' : '비거주',
-          input.type !== 'one' && `본인 지분 ${pct(h.share)}`,
+          (input.type === 'joint' || input.type === 'other') && `본인 지분 ${pct(h.share)}`,
           h.urban ? '도시지역' : '도시지역 아님',
           h.adjusted && '조정대상지역',
           treatment[h.treatment],
         ].filter(Boolean).join(' · '),
       )),
-      input.type !== 'other' && row('재산세 1주택 특례', input.assumeSpecial ? '연장된다고 가정' : '연장되지 않는다고 가정'),
+      (input.type === 'one' || input.type === 'joint') && row('재산세 1주택 특례', input.assumeSpecial ? '연장된다고 가정' : '연장되지 않는다고 가정'),
     ]);
   }
 
