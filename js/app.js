@@ -4,8 +4,8 @@
   const form = $('calcForm');
   const homesBox = $('homes');
   const result = $('result');
-  const YEARS = [2026, 2027, 2028];
   let calculated = false;
+  let lastReport = null; // 화면에 보이는 결과와 그 입력값
 
   const won = (v) => `${Math.round(v).toLocaleString('ko-KR')}원`;
   const pct = (v) => `${+(v * 100).toFixed(2)}%`;
@@ -148,9 +148,29 @@
       line('재산세 등', (r) => r.propertyTotal)}${line('종부세 등', (r) => r.comprehensiveTotal)}${line('합계', (r) => r.total, 'total-row')}</tbody></table></div>`;
   }
 
+  function change(now, was) {
+    const d = now - was;
+    if (d === 0) return '<span class="change">2026년과 같음</span>';
+    const rate = was > 0 ? ` (${d > 0 ? '+' : '−'}${Math.abs(d / was * 100).toFixed(1)}%)` : '';
+    return `<span class="change ${d > 0 ? 'up' : 'down'}">2026년보다 ${won(Math.abs(d))} ${d > 0 ? '증가' : '감소'}${rate}</span>`;
+  }
+
+  function causeTable(input) {
+    const c = TaxCalc.explainChange(input);
+    const signed = (v) => (v === 0 ? '0원' : `${v > 0 ? '+' : '−'}${won(Math.abs(v))}`);
+    const noPrior = input.homes.every((h) => !h.priorPrice);
+    return tbl([
+      row('공시가격 변동', signed(c.price), noPrior ? '전년도 공시가격을 입력하면 계산됩니다' : ''),
+      input.type !== 'other' && row('나이·보유·거주기간 변화', signed(c.people)),
+      row('종부세법 개정', signed(c.law), '공제·공정시장가액비율·세율·세액공제'),
+      c.specialEnd !== 0 && row('재산세 1주택 특례 종료', signed(c.specialEnd)),
+      row('2026년 대비 증감', signed(c.total), '', 'total-row'),
+    ]);
+  }
+
   function render(input) {
-    const results = YEARS.map((y) => TaxCalc.calculate(y, input));
-    const r = results[1];
+    const results = TaxCalc.compareYears(input);
+    const [before, r] = results;
     const scope = { one: '', joint: '부부 합산', other: '본인 지분 기준' }[input.type];
     const notes = [];
 
@@ -165,27 +185,136 @@
     } else {
       notes.push('다른 세대원의 지분은 포함되지 않습니다. 종부세는 사람별로 매기므로 배우자 몫은 따로 계산하세요.');
     }
-    if (input.homes.some((h) => !h.priorPrice)) notes.push('전년도 공시가격을 비운 주택은 올해와 같다고 보고 계산했습니다. 공시가격이 많이 올랐다면 입력해야 상한이 정확히 반영됩니다.');
+    if (input.homes.some((h) => !h.priorPrice)) notes.push('전년도 공시가격을 비운 주택은 올해와 같다고 보고 계산했습니다. 공시가격이 달라졌다면 입력해야 2026년 대비 증감과 상한이 정확히 계산됩니다.');
     if (r.persons.some((p) => p.tax > 2500000)) notes.push('종부세가 250만원을 넘으면 나누어 낼 수 있습니다.');
 
-    result.innerHTML = `
+    const body = `
       <h2>2027년 계산 결과</h2>
       ${scope ? `<p class="result-basis">${scope}</p>` : ''}
       <div class="result-highlight">
-        <div class="result-highlight-item"><span class="label">연간 보유세 합계</span><span class="value">${won(r.total)}</span></div>
+        <div class="result-highlight-item"><span class="label">연간 보유세 합계</span><span class="value">${won(r.total)}</span>${change(r.total, before.total)}</div>
       </div>
       <div class="result-highlight">
-        <div class="result-highlight-item"><span class="label">재산세 등</span><span class="value">${won(r.propertyTotal)}</span></div>
-        <div class="result-highlight-item"><span class="label">종부세 등</span><span class="value">${won(r.comprehensiveTotal)}</span></div>
+        <div class="result-highlight-item"><span class="label">재산세 등</span><span class="value">${won(r.propertyTotal)}</span>${change(r.propertyTotal, before.propertyTotal)}</div>
+        <div class="result-highlight-item"><span class="label">종부세 등</span><span class="value">${won(r.comprehensiveTotal)}</span>${change(r.comprehensiveTotal, before.comprehensiveTotal)}</div>
       </div>
       ${notes.map((n) => `<p class="callout">${n}</p>`).join('')}
-      <h3>연도별 비교 (같은 공시가격·나이·기간 기준)</h3>
+      <h3>연도별 비교</h3>
       ${compareTable(results)}
+      <p class="field-help">2026년에도 같은 주택을 같은 조건으로 보유했다고 보고, 전년도 공시가격(비우면 올해 공시가격)과 한 살 적은 나이, 1년 짧은 기간으로 추산했습니다. 2028년은 올해 공시가격이 그대로라고 가정했습니다.</p>
+      <h3>증감 원인</h3>
+      ${causeTable(input)}
+      <p class="field-help">위에서부터 조건을 하나씩 2027년으로 바꿔 가며 계산한 차이입니다. 바꾸는 순서에 따라 항목별 금액은 조금 달라질 수 있습니다.</p>
       <h3>재산세 계산 내역</h3>
       ${propertyTable(r, input)}
       <h3>종합부동산세 계산 내역</h3>
       ${r.persons.map((p) => personTable(p, r.persons.length > 1)).join('')}`;
+    lastReport = { input, body };
+    result.innerHTML = `${body}<button type="button" id="downloadBtn" class="download-btn">계산 결과 다운로드 (HTML)</button>`;
     result.hidden = false;
+  }
+
+  /* ---------- 결과 다운로드 ---------- */
+  function inputTable(input) {
+    const person = (p) => `만 ${p.age}세 · 보유 ${p.holdYears}년 · 거주 ${p.liveYears}년`;
+    const typeName = { one: '1세대 1주택', joint: '부부 공동명의 1주택', other: '그 외' }[input.type];
+    const treatment = { normal: '', notCounted: '주택 수에서 제외', exclude: '합산배제' };
+    return tbl([
+      row('보유 유형', typeName),
+      input.type !== 'other' && row('본인', person(input.owner)),
+      input.type === 'joint' && row('배우자', person(input.spouse)),
+      ...input.homes.map((h, i) => row(
+        input.type === 'other' ? `주택 ${i + 1}` : '보유 주택',
+        won(h.price),
+        [
+          h.priorPrice ? `전년도 ${won(h.priorPrice)}` : '전년도 미입력(올해와 같다고 봄)',
+          h.resident ? '거주' : '비거주',
+          input.type !== 'one' && `본인 지분 ${pct(h.share)}`,
+          h.urban ? '도시지역' : '도시지역 아님',
+          h.adjusted && '조정대상지역',
+          treatment[h.treatment],
+        ].filter(Boolean).join(' · '),
+      )),
+      input.type !== 'other' && row('재산세 1주택 특례', input.assumeSpecial ? '연장된다고 가정' : '연장되지 않는다고 가정'),
+    ]);
+  }
+
+  // 인터넷이나 다른 파일 없이 열리도록 스타일을 모두 포함한다
+  function buildReport({ input, body }, at) {
+    const notices = [...document.querySelectorAll('.notice li:not([data-page-only])')].map((li) => li.outerHTML).join('');
+    return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2027년 주택 보유세 계산 결과</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f5f6f8; color: #1c1e21; line-height: 1.5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  .page { max-width: 720px; margin: 24px auto; padding: 32px; background: #fff; border: 1px solid #e1e3e6; border-radius: 10px; }
+  h1 { margin: 0 0 4px; font-size: 1.5rem; }
+  h2 { margin: 28px 0 10px; padding-bottom: 4px; font-size: 1.15rem; border-bottom: 2px solid #2f6fed; }
+  h3 { margin: 22px 0 8px; font-size: 1rem; color: #5f6368; }
+  h4 { margin: 14px 0 4px; }
+  .meta, .result-basis, .field-help, .sub { color: #5f6368; font-size: 0.82rem; }
+  .meta, .result-basis { margin: 0 0 12px; }
+  .field-help { margin: 6px 0 0; }
+  .sub { display: block; font-weight: 400; }
+  .result-highlight { display: flex; gap: 12px; margin-bottom: 10px; }
+  .result-highlight-item { flex: 1; padding: 14px; text-align: center; background: #eef3ff; border-radius: 8px; }
+  .label { display: block; font-size: 0.85rem; color: #5f6368; }
+  .value { display: block; font-size: 1.35rem; font-weight: 700; color: #2f6fed; }
+  .change { display: block; margin-top: 4px; font-size: 0.85rem; font-weight: 600; color: #5f6368; }
+  .up { color: #c5221f; }
+  .down { color: #1a5fd0; }
+  .callout { margin: 10px 0 0; padding: 10px 12px; font-size: 0.88rem; background: #f7f9fc; border-left: 3px solid #2f6fed; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.95rem; }
+  th, td { padding: 7px 4px; border-bottom: 1px solid #e1e3e6; text-align: left; vertical-align: top; }
+  th { font-weight: 500; color: #5f6368; }
+  td, .compare-table th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+  .current { background: #eef3ff; }
+  .total-row th, .total-row td { font-weight: 700; color: #1c1e21; background: #f7f9fc; }
+  .notices { padding-left: 20px; color: #5f6368; font-size: 0.82rem; }
+  @media (max-width: 480px) {
+    .page { margin: 0; padding: 18px; border: none; }
+    .result-highlight { flex-direction: column; }
+    table { font-size: 0.85rem; }
+  }
+  @media print {
+    body { background: #fff; }
+    .page { max-width: none; margin: 0; padding: 0; border: none; }
+    tr, .callout, .result-highlight { break-inside: avoid; }
+    h2, h3, h4 { break-after: avoid; }
+    .result-highlight-item, .callout, .current, .total-row th, .total-row td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>2027년 주택 보유세 계산 결과</h1>
+  <p class="meta">계산일시 ${at.toLocaleString('ko-KR')} · 세법 확인일 2026.12.25.</p>
+  <h2>입력 조건</h2>
+  ${inputTable(input)}
+  ${body}
+  <h2>안내</h2>
+  <ul class="notices">${notices}<li>본 결과는 참고용이며 법적 효력이 없습니다. 실제 세액은 고지서와 홈택스·위택스에서 확인하세요.</li></ul>
+</div>
+</body>
+</html>
+`;
+  }
+
+  function download() {
+    const at = new Date();
+    const two = (n) => String(n).padStart(2, '0');
+    const url = URL.createObjectURL(new Blob([buildReport(lastReport, at)], { type: 'text/html;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `보유세계산결과_${at.getFullYear()}${two(at.getMonth() + 1)}${two(at.getDate())}_${two(at.getHours())}${two(at.getMinutes())}.html`;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function run(showError) {
@@ -247,6 +376,8 @@
     refresh();
     if (calculated) run(false);
   });
+
+  result.addEventListener('click', (e) => { if (e.target.id === 'downloadBtn') download(); });
 
   $('lookupBtn').addEventListener('click', (e) => {
     // 입력 화면과 나란히 볼 수 있게 별도 창으로 연다. 차단되면 링크 기본 동작(새 탭)을 쓴다

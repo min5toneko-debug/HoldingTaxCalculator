@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { calculate, propertyTax } = require('../js/taxCalc.js');
+const { calculate, compareYears, explainChange, propertyTax } = require('../js/taxCalc.js');
 
 const E = 1e8;
 const home = (price, extra) => ({ price: price * E, priorPrice: null, share: 1, resident: true, urban: true, adjusted: false, treatment: 'normal', ...extra });
@@ -116,4 +116,37 @@ test('지분 보유: 재산세 안분', () => {
   const r = calculate(2027, other(home(10, { share: 0.5 })));
   assert.equal(r.property[0].main, 1770000 / 2);
   assert.equal(p(r).total, 5 * E);
+});
+
+test('연도 비교: 2026년은 전년도 공시가격과 1년 전 나이·기간', () => {
+  const input = one(20, { age: 60, holdYears: 10, liveYears: 10 }, { priorPrice: 18 * E });
+  const [y26, y27, y28] = compareYears(input);
+  assert.deepEqual([p(y26).total, p(y26).ageRate, p(y26).periodRate], [18 * E, 0, 0.2]);
+  assert.deepEqual(y27, calculate(2027, input));
+  assert.deepEqual([p(y28).total, p(y28).ageRate], [20 * E, 0.2]);
+  assert.equal(y28.property[0].baseCapped, false); // 2027년 공시가격이 직전연도 기준
+});
+
+test('연도 비교: 비거주면 거주기간은 늘지도 줄지도 않는다', () => {
+  const years = compareYears(one(20, { holdYears: 15, liveYears: 5 }, { resident: false }));
+  assert.deepEqual(years.map((r) => p(r).periodRate), [0.4, 0.25, 0.2]);
+});
+
+test('증감 원인: 항목 합계가 전체 증감과 같다', () => {
+  const input = one(20, {}, { priorPrice: 18 * E });
+  const c = explainChange(input);
+  assert.deepEqual([c.price + c.people, c.law, c.specialEnd, c.total], [423000, -224640, 0, 198360]);
+  const off = { ...input, assumeSpecial: false };
+  const d = explainChange(off);
+  assert.ok(d.specialEnd > 0);
+  assert.equal(d.price + d.people + d.law + d.specialEnd, d.total);
+  const [a, b] = compareYears(off);
+  assert.equal(d.total, b.total - a.total);
+  assert.equal(explainChange(other(home(10), home(10, { resident: false }))).people, 0);
+});
+
+test('세부담상한의 전년도 세액에는 과세표준상한을 적용하지 않는다', () => {
+  // 전년도 15억: 재산세 과표 6.75억 → 207만, 종부세 1.8억×0.5%=90만-32.4만=57.6만, 보유 9년 20% 공제
+  const x = p(calculate(2027, one(30, {}, { priorPrice: 15 * E })));
+  assert.equal(x.burdenLimit, (2070000 + 460800) * 1.5);
 });

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>2027년 주택 보유세 계산기 | 재산세·종합부동산세</title>
 <meta name="description" content="2027년 개정세법에 따른 개인 주택 재산세와 종합부동산세 계산기">
-<link rel="stylesheet" href="css/style.css?v=20261225">
+<link rel="stylesheet" href="css/style.css?v=20261225d">
 </head>
 <body>
 <div class="page">
@@ -70,11 +70,12 @@
       <ul>
         <li><b>종부세 공정시장가액비율:</b> 2027년 70%는 개정법의 하한입니다. 시행령은 아직 60%로 남아 있어, 개정 결과에 따라 달라질 수 있습니다.</li>
         <li><b>2028년 금액은 추정입니다.</b> 3주택 이상이거나 조정대상지역 주택이 있으면(1세대 1주택 제외) 2026년 8월 정부안의 80%를 적용했습니다.</li>
-        <li><b>세부담상한:</b> 전년도 재산세(본세)와 종부세 합계의 150%를 적용합니다. 전년도 세액은 전년도 공시가격으로 추산합니다.</li>
+        <li><b>세부담상한:</b> 전년도 재산세(본세)와 종부세 합계의 150%를 적용합니다. 전년도 세액은 실제 납부액이 아니라, 시행령(§5②)에 따라 지금 가진 주택을 전년도에도 보유했다고 보고 전년도 공시가격과 세법으로 다시 계산한 금액입니다.</li>
         <li><b>재산세에서 빠진 항목:</b> 지역자원시설세(건물 시가표준액 필요)와 지자체 조례에 따른 세율 조정은 반영하지 않아 고지서보다 적게 나올 수 있습니다.</li>
         <li><b>반영하지 않은 특례:</b> 일시적 2주택, 상속주택, 지방 저가주택 등을 함께 보유해도 1세대 1주택으로 보는 특례와 납부유예는 계산하지 않습니다.</li>
+        <li><b>세액공제 신청:</b> 2027년부터 1세대 1주택 보유·거주기간 공제를 받으려면 9월 16~30일에 관할 세무서에 신청해야 합니다(개정 종부세법 §9⑫). 이 계산기는 신청한 것으로 보고 계산합니다.</li>
         <li><b>납부 시기:</b> 재산세는 7월과 9월에 절반씩(본세 20만원 이하는 7월에 한 번에 부과될 수 있음), 종부세는 12월 1~15일에 냅니다.</li>
-        <li>입력한 내용은 이 브라우저 안에서만 계산되며 어디에도 전송·저장되지 않습니다.</li>
+        <li data-page-only>입력한 내용은 이 브라우저 안에서만 계산되며 어디에도 전송·저장되지 않습니다.</li>
       </ul>
     </section>
   </main>
@@ -94,8 +95,9 @@
         <p class="amount-hint" data-hint="price"></p>
       </div>
       <div class="field">
-        <label>전년도 공시가격 (원, 선택)<input type="text" data-f="priorPrice" inputmode="numeric" autocomplete="off" placeholder="비우면 올해와 동일"></label>
+        <label>전년도 공시가격 (원, 권장)<input type="text" data-f="priorPrice" inputmode="numeric" autocomplete="off" placeholder="비우면 올해와 동일"></label>
         <p class="amount-hint" data-hint="priorPrice"></p>
+        <p class="field-help">150% 세부담상한과 증감 계산에 쓰입니다. 전년도 납부액은 필요 없습니다.</p>
       </div>
     </div>
     <div class="field-row">
@@ -122,8 +124,8 @@
   </fieldset>
 </template>
 
-<script src="js/taxRules.js?v=20261225"></script>
-<script src="js/taxCalc.js?v=20261225"></script>
-<script src="js/app.js?v=20261225"></script>
+<script src="js/taxRules.js?v=20261225d"></script>
+<script src="js/taxCalc.js?v=20261225d"></script>
+<script src="js/app.js?v=20261225d"></script>
 </body>
 </html>

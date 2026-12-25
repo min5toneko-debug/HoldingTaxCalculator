@@ -21,6 +21,13 @@
   }
   const pick = (rows, value) => (rows.find(([min]) => value >= min) || [0, 0])[1];
 
+  /** years년 뒤(음수면 전)의 나이·기간. 거주 여부는 그대로라고 본다 */
+  function shiftOwner(owner, years, resident) {
+    const holdYears = Math.max(0, owner.holdYears + years);
+    const liveYears = Math.max(0, owner.liveYears + (resident ? years : 0));
+    return { age: owner.age + years, holdYears, liveYears: Math.min(liveYears, holdYears) };
+  }
+
   /** 주택 1채 전체(지분 100%)의 재산세 */
   function propertyTax(home, oneHouse, special) {
     const P = R.property;
@@ -84,16 +91,14 @@
     const credit = Math.min(rawCredit, C.creditCap);
     const beforeCap = afterProperty - credit;
 
-    // 세부담상한: 올해(재산세 본세 + 종부세)가 직전연도 총액의 150%를 넘는 부분은 없는 것으로 본다
+    // 세부담상한: 올해(재산세 본세 + 종부세)가 직전연도 총액의 150%를 넘는 부분은 없는 것으로 본다.
+    // 직전연도 총액은 실제 납부액이 아니라, 올해 주택을 직전연도에도 소유했다고 보고 그해 법으로
+    // 다시 계산한 금액이다. 이때 과세표준상한·도시지역분·세부담상한은 적용하지 않는다 (시행령 §5②)
     let burdenLimit = null;
     let capCut = 0;
     if (withCap && beforeCap > 0) {
       const prevHomes = homes.map((h) => ({ ...h, price: h.priorPrice || h.price, priorPrice: null }));
-      const prevOwner = {
-        age: owner.age - 1,
-        holdYears: Math.max(0, owner.holdYears - 1),
-        liveYears: Math.max(0, owner.liveYears - 1),
-      };
+      const prevOwner = shiftOwner(owner, -1, residence > 0);
       const prevYear = Math.max(2026, year - 1);
       const prev = comprehensiveTax(prevYear, prevOwner, prevHomes, mode, prevYear === 2026 || special, false);
       burdenLimit = round((prev.levied + prev.tax) * R.burdenCap);
@@ -154,7 +159,48 @@
     return { year, special, property, propertyTotal, persons, joint, comprehensiveTotal, total: propertyTotal + comprehensiveTotal };
   }
 
-  const api = { calculate, propertyTax, comprehensiveTax, progressive };
+  /**
+   * 2027년 입력값으로 2026·2027·2028년 세액을 추산한다.
+   * 2026년은 전년도 공시가격, 2028년은 2027년과 같은 공시가격을 쓰고 나이·기간은 해마다 1년씩 옮긴다.
+   */
+  function compareYears(input) {
+    const resident = input.homes.some((h) => h.resident);
+    const at = (year) => {
+      if (year === 2027) return calculate(year, input);
+      const shift = year - 2027;
+      const homes = input.homes.map((h) => ({ ...h, price: (shift < 0 && h.priorPrice) || h.price, priorPrice: null }));
+      return calculate(year, {
+        ...input,
+        homes,
+        owner: shiftOwner(input.owner, shift, resident),
+        spouse: input.spouse && shiftOwner(input.spouse, shift, resident),
+      });
+    };
+    return [2026, 2027, 2028].map(at);
+  }
+
+  /**
+   * 2026→2027년 증감을 원인별로 나눈다. 조건을 하나씩 바꿔 가며 차이를 잰다.
+   * 순서: 공시가격 → 나이·기간 → 종부세법 개정 → (해당 시) 재산세 1주택 특례 종료
+   */
+  function explainChange(input) {
+    const resident = input.homes.some((h) => h.resident);
+    const lastYearPeople = {
+      owner: shiftOwner(input.owner, -1, resident),
+      spouse: input.spouse && shiftOwner(input.spouse, -1, resident),
+    };
+    const totals = [
+      compareYears(input)[0],
+      calculate(2026, { ...input, ...lastYearPeople }),
+      calculate(2026, input),
+      calculate(2027, { ...input, assumeSpecial: true }),
+      calculate(2027, input),
+    ].map((r) => r.total);
+    const step = (i) => totals[i] - totals[i - 1];
+    return { price: step(1), people: step(2), law: step(3), specialEnd: step(4), total: totals[4] - totals[0] };
+  }
+
+  const api = { calculate, compareYears, explainChange, propertyTax, comprehensiveTax, progressive };
   if (isNode) module.exports = api;
   else root.TaxCalc = api;
 })(typeof self !== 'undefined' ? self : this);

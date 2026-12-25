@@ -407,3 +407,11 @@ input[type="text"]:focus { outline: 2px solid var(--accent); outline-offset: 1px
 }
 
 .submit-btn { margin-bottom: 20px; }
+
+.change { display: block; margin-top: 6px; font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+.change.up { color: #c5221f; }
+.change.down { color: #1a5fd0; }
+@media (prefers-color-scheme: dark) {
+  .change.up { color: #ff8a80; }
+  .change.down { color: #8ab4ff; }
+}
